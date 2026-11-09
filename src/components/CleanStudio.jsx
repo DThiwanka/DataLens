@@ -11,6 +11,7 @@ import {
   ArrowUpDown,
   History,
   FileSpreadsheet,
+  Calculator,
 } from 'lucide-react';
 import {
   removeDuplicateRows,
@@ -25,6 +26,8 @@ import {
   fillMissingValues,
   changeTextCase,
   normalizeNumericStrings,
+  createDerivedColumn,
+  computeDerivedValue,
 } from '../services/dataCleaner.js';
 import { exportToCsv } from '../services/csvExporter.js';
 
@@ -63,12 +66,79 @@ export default function CleanStudio({
 
   const [colsToDrop, setColsToDrop] = useState([]);
 
+  // Derived / Calculated Column Form State
+  const [derivedName, setDerivedName] = useState('New_Metric');
+  const [derivedType, setDerivedType] = useState('math'); // 'math' | 'concat' | 'date_extract' | 'binning' | 'condition'
+  const [mathLeft, setMathLeft] = useState(cleanedColumns[0] || '');
+  const [mathOp, setMathOp] = useState('+');
+  const [mathRightMode, setMathRightMode] = useState('column'); // 'column' | 'constant'
+  const [mathRightCol, setMathRightCol] = useState(cleanedColumns[1] || cleanedColumns[0] || '');
+  const [mathRightConst, setMathRightConst] = useState('10');
+  const [mathRound, setMathRound] = useState('2');
+
+  const [concatColA, setConcatColA] = useState(cleanedColumns[0] || '');
+  const [concatColB, setConcatColB] = useState(cleanedColumns[1] || cleanedColumns[0] || '');
+  const [concatDelim, setConcatDelim] = useState(' - ');
+
+  const [dateCol, setDateCol] = useState(cleanedColumns[0] || '');
+  const [datePart, setDatePart] = useState('year');
+
+  const [binCol, setBinCol] = useState(cleanedColumns[0] || '');
+  const [binCount, setBinCount] = useState(3);
+
+  const [condCol, setCondCol] = useState(cleanedColumns[0] || '');
+  const [condOp, setCondOp] = useState('greater_than');
+  const [condVal, setCondVal] = useState('100');
+  const [condThen, setCondThen] = useState('High');
+  const [condElse, setCondElse] = useState('Standard');
+
   // Derived fallback values ensuring dropdowns stay in sync without cascading renders
   const effectiveFillCol = cleanedColumns.includes(fillCol) ? fillCol : (cleanedColumns[0] || '');
   const effectiveRenameCol = cleanedColumns.includes(renameOldCol) ? renameOldCol : (cleanedColumns[0] || '');
   const effectiveNumericCol = cleanedColumns.includes(numericCol) ? numericCol : (cleanedColumns[0] || '');
   const effectiveFindCol = findCol === 'all' || cleanedColumns.includes(findCol) ? findCol : 'all';
   const effectiveCaseCol = caseCol === 'all' || cleanedColumns.includes(caseCol) ? caseCol : 'all';
+
+  const effectiveMathLeft = cleanedColumns.includes(mathLeft) ? mathLeft : (cleanedColumns[0] || '');
+  const effectiveMathRight = cleanedColumns.includes(mathRightCol) ? mathRightCol : (cleanedColumns[1] || cleanedColumns[0] || '');
+  const effectiveConcatA = cleanedColumns.includes(concatColA) ? concatColA : (cleanedColumns[0] || '');
+  const effectiveConcatB = cleanedColumns.includes(concatColB) ? concatColB : (cleanedColumns[1] || cleanedColumns[0] || '');
+  const effectiveDateCol = cleanedColumns.includes(dateCol) ? dateCol : (cleanedColumns[0] || '');
+  const effectiveBinCol = cleanedColumns.includes(binCol) ? binCol : (cleanedColumns[0] || '');
+  const effectiveCondCol = cleanedColumns.includes(condCol) ? condCol : (cleanedColumns[0] || '');
+
+  // Current derived config object
+  const currentDerivedConfig = {
+    math: {
+      leftCol: effectiveMathLeft,
+      operator: mathOp,
+      rightMode: mathRightMode,
+      rightCol: effectiveMathRight,
+      rightConstant: Number(mathRightConst) || 0,
+      roundDecimals: mathRound !== '' ? Number(mathRound) : null,
+    },
+    concat: {
+      colA: effectiveConcatA,
+      colB: effectiveConcatB,
+      delimiter: concatDelim,
+    },
+    date_extract: {
+      column: effectiveDateCol,
+      part: datePart,
+    },
+    binning: {
+      column: effectiveBinCol,
+      binCount: Number(binCount) || 3,
+      labels: Number(binCount) === 3 ? ['Low', 'Medium', 'High'] : ['Tier 1', 'Tier 2', 'Tier 3', 'Tier 4'],
+    },
+    condition: {
+      ifCol: effectiveCondCol,
+      operator: condOp,
+      ifVal: condVal,
+      thenVal: condThen,
+      elseVal: condElse,
+    },
+  }[derivedType] || {};
 
   // Stats comparison
   const rowsDiff = cleanedData.length - originalData.length;
@@ -215,6 +285,7 @@ export default function CleanStudio({
         {[
           { id: 'rows', label: 'Rows' },
           { id: 'columns', label: 'Columns & Headers' },
+          { id: 'derived', label: 'Formulas & Calculated Columns' },
           { id: 'values', label: 'Values & Missing' },
           { id: 'text', label: 'Text & Numbers' },
           { id: 'history', label: `Audit Log (${history.length})` },
@@ -424,6 +495,338 @@ export default function CleanStudio({
                         →
                       </button>
                     </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Derived Columns & Formulas */}
+      {activeTab === 'derived' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Formula Builder Form (2 cols) */}
+          <div className="lg:col-span-2 rounded border border-[#E3E6EB] bg-[#FFFFFF] p-4 space-y-4">
+            <div className="flex items-center gap-2">
+              <Calculator className="h-4 w-4 text-[#B98220]" />
+              <h3 className="text-xs font-semibold text-[#20242C]">Create Calculated / Derived Column</h3>
+            </div>
+            <p className="text-xs text-[#667085]">
+              Generate new analytical features, perform column math, extract date parts, concatenate text, or bucket values.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-[#89919F] block mb-1">New Column Name</label>
+                <input
+                  type="text"
+                  value={derivedName}
+                  onChange={(e) => setDerivedName(e.target.value)}
+                  placeholder="e.g. Profit_Margin"
+                  className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2.5 text-xs text-[#20242C] font-mono focus:border-[#B98220] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-medium text-[#89919F] block mb-1">Calculation Type</label>
+                <select
+                  value={derivedType}
+                  onChange={(e) => setDerivedType(e.target.value)}
+                  className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C] focus:border-[#B98220] focus:outline-none"
+                >
+                  <option value="math">Mathematical Expression (A ± B)</option>
+                  <option value="concat">Text Concatenation</option>
+                  <option value="date_extract">Date Part Extraction (Year, Month...)</option>
+                  <option value="binning">Numeric Binning (Low / Med / High)</option>
+                  <option value="condition">Conditional Logic (IF / THEN / ELSE)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Type-Specific Controls */}
+            {derivedType === 'math' && (
+              <div className="p-3 rounded border border-[#E3E6EB] bg-[#F7F8FA] space-y-2.5">
+                <span className="text-[11px] font-semibold text-[#20242C] block">Math Configuration</span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Left Column</label>
+                    <select
+                      value={effectiveMathLeft}
+                      onChange={(e) => setMathLeft(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Operator</label>
+                    <select
+                      value={mathOp}
+                      onChange={(e) => setMathOp(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C] font-mono"
+                    >
+                      <option value="+">+ (Add)</option>
+                      <option value="-">- (Subtract)</option>
+                      <option value="*">* (Multiply)</option>
+                      <option value="/">/ (Divide)</option>
+                      <option value="%">% (Modulo)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Right Operand</label>
+                    <div className="flex gap-1">
+                      <select
+                        value={mathRightMode}
+                        onChange={(e) => setMathRightMode(e.target.value)}
+                        className="h-8 w-20 rounded border border-[#E3E6EB] bg-[#FFFFFF] px-1 text-[11px] text-[#20242C]"
+                      >
+                        <option value="column">Col</option>
+                        <option value="constant">Const</option>
+                      </select>
+                      {mathRightMode === 'column' ? (
+                        <select
+                          value={effectiveMathRight}
+                          onChange={(e) => setMathRightCol(e.target.value)}
+                          className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-1 text-xs text-[#20242C]"
+                        >
+                          {cleanedColumns.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="number"
+                          value={mathRightConst}
+                          onChange={(e) => setMathRightConst(e.target.value)}
+                          className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Round Decimals</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="6"
+                      value={mathRound}
+                      onChange={(e) => setMathRound(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {derivedType === 'concat' && (
+              <div className="p-3 rounded border border-[#E3E6EB] bg-[#F7F8FA] space-y-2.5">
+                <span className="text-[11px] font-semibold text-[#20242C] block">Concatenation Configuration</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">First Column</label>
+                    <select
+                      value={effectiveConcatA}
+                      onChange={(e) => setConcatColA(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Delimiter</label>
+                    <input
+                      type="text"
+                      value={concatDelim}
+                      onChange={(e) => setConcatDelim(e.target.value)}
+                      placeholder="e.g. - or space"
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C] font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Second Column</label>
+                    <select
+                      value={effectiveConcatB}
+                      onChange={(e) => setConcatColB(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {derivedType === 'date_extract' && (
+              <div className="p-3 rounded border border-[#E3E6EB] bg-[#F7F8FA] space-y-2.5">
+                <span className="text-[11px] font-semibold text-[#20242C] block">Date Part Configuration</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Date Column</label>
+                    <select
+                      value={effectiveDateCol}
+                      onChange={(e) => setDateCol(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Extract Component</label>
+                    <select
+                      value={datePart}
+                      onChange={(e) => setDatePart(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      <option value="year">Year (e.g. 2024)</option>
+                      <option value="month">Month Number (01 - 12)</option>
+                      <option value="month_name">Month Name (Jan - Dec)</option>
+                      <option value="quarter">Quarter (Q1 - Q4)</option>
+                      <option value="day">Day of Month (01 - 31)</option>
+                      <option value="day_of_week">Day of Week (Mon - Sun)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {derivedType === 'binning' && (
+              <div className="p-3 rounded border border-[#E3E6EB] bg-[#F7F8FA] space-y-2.5">
+                <span className="text-[11px] font-semibold text-[#20242C] block">Numeric Binning Configuration</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Numeric Column</label>
+                    <select
+                      value={effectiveBinCol}
+                      onChange={(e) => setBinCol(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Number of Bins</label>
+                    <select
+                      value={binCount}
+                      onChange={(e) => setBinCount(Number(e.target.value))}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      <option value={3}>3 Bins (Low, Medium, High)</option>
+                      <option value={4}>4 Quartile Tiers (Tier 1 - 4)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {derivedType === 'condition' && (
+              <div className="p-3 rounded border border-[#E3E6EB] bg-[#F7F8FA] space-y-2.5">
+                <span className="text-[11px] font-semibold text-[#20242C] block">Conditional IF / THEN Logic</span>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">If Column</label>
+                    <select
+                      value={effectiveCondCol}
+                      onChange={(e) => setCondCol(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      {cleanedColumns.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Condition</label>
+                    <select
+                      value={condOp}
+                      onChange={(e) => setCondOp(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    >
+                      <option value="greater_than">&gt; Greater than</option>
+                      <option value="less_than">&lt; Less than</option>
+                      <option value="equals">= Equals</option>
+                      <option value="contains">Contains text</option>
+                      <option value="is_empty">Is Empty</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Value</label>
+                    <input
+                      type="text"
+                      value={condVal}
+                      onChange={(e) => setCondVal(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Then Result</label>
+                    <input
+                      type="text"
+                      value={condThen}
+                      onChange={(e) => setCondThen(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-[#89919F] block mb-0.5">Else Result</label>
+                    <input
+                      type="text"
+                      value={condElse}
+                      onChange={(e) => setCondElse(e.target.value)}
+                      className="h-8 w-full rounded border border-[#E3E6EB] bg-[#FFFFFF] px-2 text-xs text-[#20242C]"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <button
+              onClick={() => {
+                if (derivedName.trim()) {
+                  handleApply(
+                    createDerivedColumn(cleanedData, cleanedColumns, {
+                      newColumnName: derivedName.trim(),
+                      type: derivedType,
+                      config: currentDerivedConfig,
+                    })
+                  );
+                }
+              }}
+              disabled={!derivedName.trim()}
+              className="w-full h-8 rounded bg-[#20242C] px-3 text-xs font-medium text-[#F7F8FA] hover:bg-[#323842] transition-colors disabled:opacity-40"
+            >
+              Add Calculated Column to Dataset
+            </button>
+          </div>
+
+          {/* Live Preview Panel (1 col) */}
+          <div className="rounded border border-[#E3E6EB] bg-[#FFFFFF] p-4 space-y-3">
+            <span className="text-xs font-semibold text-[#20242C] block">Live Preview (First 4 rows)</span>
+            <p className="text-[11px] text-[#89919F]">
+              Calculated output for column <code className="font-mono text-[#20242C] bg-[#F1F3F5] px-1 rounded">{derivedName || 'new_col'}</code>:
+            </p>
+            <div className="space-y-1.5">
+              {cleanedData.slice(0, 4).map((row, idx) => {
+                const previewVal = computeDerivedValue(row, derivedType, currentDerivedConfig);
+                return (
+                  <div key={idx} className="flex items-center justify-between rounded bg-[#F7F8FA] border border-[#E3E6EB] p-2 text-xs">
+                    <span className="text-[#89919F] font-mono text-[10px]">Row #{idx + 1}</span>
+                    <span className="font-mono font-medium text-[#20242C] truncate max-w-[150px]">
+                      {previewVal !== '' ? previewVal : <span className="text-[#89919F] italic font-sans">(blank)</span>}
+                    </span>
                   </div>
                 );
               })}

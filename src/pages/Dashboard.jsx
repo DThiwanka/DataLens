@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   ArrowRight,
   Layers,
+  Terminal,
+  Sparkles,
 } from 'lucide-react';
 import ColumnProfile from '../components/ColumnProfile';
 import { formatNumber, formatBytes } from '../utils/formatters.js';
@@ -54,6 +56,13 @@ export default function Dashboard({
       stat: `${formatNumber(rowCount, 0)} records`,
     },
     {
+      id: 'sql',
+      title: 'SQL Studio',
+      description: 'Execute in-browser ANSI SQL queries with joins, aggregates, and grouping.',
+      icon: Terminal,
+      stat: 'ANSI SQL',
+    },
+    {
       id: 'pivot',
       title: 'Pivot Table',
       description: 'Multi-dimensional cross-tabulation, aggregation, and subtotal matrices.',
@@ -75,6 +84,13 @@ export default function Dashboard({
       stat: `${typeDistribution.numeric} variables`,
     },
     {
+      id: 'insights',
+      title: 'Automated Insights',
+      description: 'Executive narrative, Pareto distributions, anomaly alerts, and printable report.',
+      icon: Sparkles,
+      stat: 'AI Report',
+    },
+    {
       id: 'schema',
       title: 'Schema & Dictionary',
       description: 'Inferred types, primary key candidates, and SQL DDL / JSON exports.',
@@ -84,7 +100,7 @@ export default function Dashboard({
     {
       id: 'cleaning',
       title: 'Cleaning Studio',
-      description: 'Deduplication, whitespace trimming, imputation, and column formatting.',
+      description: 'Deduplication, feature formulas, imputation, and column formatting.',
       icon: Wand2,
       stat: missingCells > 0 ? `${formatNumber(missingCells, 0)} nulls` : 'Clean',
     },

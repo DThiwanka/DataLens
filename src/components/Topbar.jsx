@@ -26,9 +26,11 @@ export default function Topbar({
   const tabLabels = {
     dashboard: 'Dashboard',
     explorer: 'Data Explorer',
+    sql: 'SQL Query Studio',
     pivot: 'Pivot & Grouping Studio',
     charts: 'Chart Builder',
     statistics: 'Statistics & Correlation',
+    insights: 'Automated Insights & Report',
     schema: 'Schema & Data Dictionary',
     cleaning: 'Cleaning Studio',
   };

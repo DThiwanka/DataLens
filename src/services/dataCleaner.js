@@ -501,3 +501,178 @@ export function normalizeNumericStrings(data, columns, { column }) {
     affectedCols: 1,
   };
 }
+
+/**
+ * Computes a single row's derived value based on calculation type and config.
+ */
+export function computeDerivedValue(row, type, config = {}) {
+  if (!row) return '';
+
+  switch (type) {
+    case 'math': {
+      const { leftCol, operator = '+', rightMode = 'column', rightCol, rightConstant = 0, roundDecimals } = config;
+      const rawLeft = row[leftCol];
+      const leftNum = isNullOrEmpty(rawLeft) ? NaN : Number(String(rawLeft).replace(/[$,\s%]/g, ''));
+
+      let rightNum;
+      if (rightMode === 'constant') {
+        rightNum = Number(rightConstant);
+      } else {
+        const rawRight = row[rightCol];
+        rightNum = isNullOrEmpty(rawRight) ? NaN : Number(String(rawRight).replace(/[$,\s%]/g, ''));
+      }
+
+      if (isNaN(leftNum) || isNaN(rightNum)) return '';
+
+      let res;
+      switch (operator) {
+        case '+':
+          res = leftNum + rightNum;
+          break;
+        case '-':
+          res = leftNum - rightNum;
+          break;
+        case '*':
+          res = leftNum * rightNum;
+          break;
+        case '/':
+          if (rightNum === 0) return 'DIV/0';
+          res = leftNum / rightNum;
+          break;
+        case '%':
+          if (rightNum === 0) return '0';
+          res = leftNum % rightNum;
+          break;
+        default:
+          res = leftNum + rightNum;
+      }
+
+      if (typeof roundDecimals === 'number' && !isNaN(roundDecimals)) {
+        const factor = Math.pow(10, Math.max(0, Math.min(6, roundDecimals)));
+        res = Math.round(res * factor) / factor;
+      }
+      return String(res);
+    }
+
+    case 'concat': {
+      const { colA, colB, delimiter = ' ', prefix = '', suffix = '' } = config;
+      const valA = isNullOrEmpty(row[colA]) ? '' : String(row[colA]);
+      const valB = isNullOrEmpty(row[colB]) ? '' : String(row[colB]);
+      return `${prefix}${valA}${delimiter}${valB}${suffix}`;
+    }
+
+    case 'date_extract': {
+      const { column, part = 'year' } = config;
+      const rawVal = row[column];
+      if (isNullOrEmpty(rawVal)) return '';
+      const d = new Date(rawVal);
+      if (isNaN(d.getTime())) return '';
+
+      switch (part) {
+        case 'year':
+          return String(d.getFullYear());
+        case 'month':
+          return String(d.getMonth() + 1).padStart(2, '0');
+        case 'month_name': {
+          const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          return months[d.getMonth()] || '';
+        }
+        case 'day':
+          return String(d.getDate()).padStart(2, '0');
+        case 'quarter':
+          return `Q${Math.floor(d.getMonth() / 3) + 1}`;
+        case 'day_of_week': {
+          const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+          return days[d.getDay()] || '';
+        }
+        default:
+          return String(d.getFullYear());
+      }
+    }
+
+    case 'binning': {
+      const { column, min = 0, max = 100, binCount = 3, labels = ['Low', 'Medium', 'High'] } = config;
+      const rawVal = row[column];
+      if (isNullOrEmpty(rawVal)) return '(missing)';
+      const num = Number(String(rawVal).replace(/[$,\s%]/g, ''));
+      if (isNaN(num)) return '(non-numeric)';
+
+      const span = max - min;
+      if (span <= 0) return labels[0] || 'Bin 1';
+
+      const fraction = Math.max(0, Math.min(1, (num - min) / span));
+      let binIdx = Math.floor(fraction * binCount);
+      if (binIdx >= binCount) binIdx = binCount - 1;
+
+      return labels[binIdx] || `Bin ${binIdx + 1}`;
+    }
+
+    case 'condition': {
+      const { ifCol, operator = 'equals', ifVal = '', thenVal = 'Yes', elseVal = 'No' } = config;
+      const rawVal = isNullOrEmpty(row[ifCol]) ? '' : String(row[ifCol]);
+      let matched;
+
+      switch (operator) {
+        case 'equals':
+          matched = rawVal.toLowerCase() === String(ifVal).toLowerCase();
+          break;
+        case 'not_equals':
+          matched = rawVal.toLowerCase() !== String(ifVal).toLowerCase();
+          break;
+        case 'contains':
+          matched = rawVal.toLowerCase().includes(String(ifVal).toLowerCase());
+          break;
+        case 'greater_than':
+          matched = Number(rawVal) > Number(ifVal);
+          break;
+        case 'less_than':
+          matched = Number(rawVal) < Number(ifVal);
+          break;
+        case 'is_empty':
+          matched = isNullOrEmpty(rawVal);
+          break;
+        default:
+          matched = rawVal === String(ifVal);
+      }
+
+      return matched ? thenVal : elseVal;
+    }
+
+    default:
+      return '';
+  }
+}
+
+/**
+ * 12. Create a new derived or calculated column across all records.
+ */
+export function createDerivedColumn(data, columns, { newColumnName, type, config = {} }) {
+  if (!newColumnName || !type) {
+    return { data, columns, action: 'Create Derived Column', description: 'Missing column name or formula type.', affectedRows: 0, affectedCols: 0 };
+  }
+
+  // Ensure unique column name
+  let targetName = newColumnName.trim();
+  let counter = 2;
+  while (columns.includes(targetName)) {
+    targetName = `${newColumnName.trim()}_${counter++}`;
+  }
+
+  const updatedColumns = [...columns, targetName];
+  const cleanedData = data.map((row) => {
+    const derivedVal = computeDerivedValue(row, type, config);
+    return {
+      ...row,
+      [targetName]: derivedVal,
+    };
+  });
+
+  return {
+    data: cleanedData,
+    columns: updatedColumns,
+    action: 'Create Derived Column',
+    description: `Created new calculated column '${targetName}' (${type}).`,
+    affectedRows: cleanedData.length,
+    affectedCols: 1,
+  };
+}

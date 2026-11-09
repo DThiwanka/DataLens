@@ -5,8 +5,10 @@ import EmptyState from './components/EmptyState';
 import FileUploader from './components/FileUploader';
 import Dashboard from './pages/Dashboard';
 import DataExplorer from './pages/DataExplorer';
+import SqlStudioPage from './pages/SqlStudioPage';
 import PivotTablePage from './pages/PivotTablePage';
 import StatsPage from './pages/StatsPage';
+import InsightsPage from './pages/InsightsPage';
 import SchemaPage from './pages/SchemaPage';
 import CleanStudioPage from './pages/CleanStudioPage';
 import ChartPanel from './components/ChartPanel';
@@ -181,6 +183,26 @@ export default function App() {
     setActiveTab('charts');
   }, []);
 
+  const handlePromoteSqlToActive = useCallback((sqlData, sqlColumns) => {
+    setDataset((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        activeData: sqlData,
+        activeColumns: sqlColumns,
+      };
+    });
+    setCleaningState({
+      cleanedData: sqlData,
+      cleanedColumns: sqlColumns,
+      history: [],
+    });
+    setSearchQuery('');
+    setFilters([]);
+    showToast(`Promoted SQL query result (${sqlData.length.toLocaleString()} rows) to active dataset.`, 'success');
+    setActiveTab('explorer');
+  }, [showToast]);
+
   const handleExportActiveDataset = useCallback(() => {
     if (!dataset) return;
     exportToCsv(dataset.activeData, dataset.activeColumns, 'datalens-analysis-dataset.csv');
@@ -261,6 +283,15 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'sql' && (
+                <SqlStudioPage
+                  data={dataset.activeData}
+                  columns={dataset.activeColumns}
+                  fileName={dataset.metadata.fileName}
+                  onPromoteToActive={handlePromoteSqlToActive}
+                />
+              )}
+
               {activeTab === 'pivot' && (
                 <PivotTablePage
                   data={dataset.activeData}
@@ -296,6 +327,15 @@ export default function App() {
                 <StatsPage
                   data={dataset.activeData}
                   columnProfiles={profile?.columnProfiles || []}
+                  fileName={dataset.metadata.fileName}
+                />
+              )}
+
+              {activeTab === 'insights' && (
+                <InsightsPage
+                  data={dataset.activeData}
+                  columns={dataset.activeColumns}
+                  profile={profile}
                   fileName={dataset.metadata.fileName}
                 />
               )}

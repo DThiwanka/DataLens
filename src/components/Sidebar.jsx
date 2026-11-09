@@ -11,6 +11,8 @@ import {
   X,
   ShieldCheck,
   Filter,
+  Terminal,
+  Sparkles,
 } from 'lucide-react';
 import { formatNumber, formatBytes } from '../utils/formatters.js';
 
@@ -44,6 +46,11 @@ export default function Sidebar({
       badgeColor: 'text-[#667085] bg-[#F1F3F5] border-[#E3E6EB]',
     },
     {
+      id: 'sql',
+      label: 'SQL Studio',
+      icon: Terminal,
+    },
+    {
       id: 'pivot',
       label: 'Pivot Table',
       icon: TableCellsSplit,
@@ -57,6 +64,13 @@ export default function Sidebar({
       id: 'statistics',
       label: 'Statistics & Correlation',
       icon: Sigma,
+    },
+    {
+      id: 'insights',
+      label: 'Insights & Report',
+      icon: Sparkles,
+      badge: 'AI',
+      badgeColor: 'text-[#B98220] bg-amber-50 border-amber-200',
     },
     {
       id: 'schema',

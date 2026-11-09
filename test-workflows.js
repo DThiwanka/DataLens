@@ -20,11 +20,15 @@ import {
   fillMissingValues,
   changeTextCase,
   normalizeNumericStrings,
+  createDerivedColumn,
+  computeDerivedValue,
 } from './src/services/dataCleaner.js';
 import { exportToCsv } from './src/services/csvExporter.js';
 import { SAMPLE_DATASETS } from './src/utils/sampleDatasets.js';
 import { buildPivotTable } from './src/services/dataPivot.js';
 import { computeDescriptiveStats, computeCorrelationMatrix } from './src/services/dataStats.js';
+import { executeQuery } from './src/services/sqlEngine.js';
+import { generateAutomatedInsights } from './src/services/insightsEngine.js';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -335,6 +339,109 @@ async function runTests() {
   assert(corr.matrix['Y']['Y'] === 1.0, 'Correlation of Y with itself is 1.0');
   assert(corr.matrix['X']['Y'] === corr.matrix['Y']['X'], 'Correlation matrix is symmetric');
   assert(corr.matrix['X']['Y'] > 0.5, `Positive correlation between X and Y (got ${corr.matrix['X']['Y']})`);
+
+  // 14. Derived Columns & Formula Engine
+  console.log('\nGroup 14: Derived Columns & Feature Formula Transformations');
+  const formulaRows = [
+    { Quantity: '10', UnitPrice: '25.50', FirstName: 'Ada', LastName: 'Lovelace', Date: '2024-03-15' },
+    { Quantity: '5', UnitPrice: '10.00', FirstName: 'Alan', LastName: 'Turing', Date: '2023-11-20' },
+  ];
+  const formulaCols = ['Quantity', 'UnitPrice', 'FirstName', 'LastName', 'Date'];
+
+  // Math expression: Quantity * UnitPrice
+  const withTotal = createDerivedColumn(formulaRows, formulaCols, {
+    newColumnName: 'Total_Price',
+    type: 'math',
+    config: {
+      leftCol: 'Quantity',
+      operator: '*',
+      rightMode: 'column',
+      rightCol: 'UnitPrice',
+      roundDecimals: 2,
+    },
+  });
+  assert(withTotal.columns.includes('Total_Price'), 'Added Total_Price column');
+  assert(withTotal.data[0].Total_Price === '255', `Math product calculated: 10 * 25.50 = ${withTotal.data[0].Total_Price}`);
+  assert(withTotal.data[1].Total_Price === '50', `Math product calculated: 5 * 10 = ${withTotal.data[1].Total_Price}`);
+
+  // Text concatenation: FirstName + LastName
+  const withFullName = createDerivedColumn(formulaRows, formulaCols, {
+    newColumnName: 'FullName',
+    type: 'concat',
+    config: {
+      colA: 'FirstName',
+      colB: 'LastName',
+      delimiter: ' ',
+    },
+  });
+  assert(withFullName.data[0].FullName === 'Ada Lovelace', 'Concatenated text fields correctly');
+
+  // Date part extraction: Year & Quarter
+  const withYear = createDerivedColumn(formulaRows, formulaCols, {
+    newColumnName: 'Order_Year',
+    type: 'date_extract',
+    config: { column: 'Date', part: 'year' },
+  });
+  assert(withYear.data[0].Order_Year === '2024', `Extracted year 2024 (got ${withYear.data[0].Order_Year})`);
+  assert(withYear.data[1].Order_Year === '2023', `Extracted year 2023 (got ${withYear.data[1].Order_Year})`);
+
+  // 15. In-Browser SQL Query Engine
+  console.log('\nGroup 15: In-Browser ANSI SQL Query Engine');
+  const sqlTestRows = [
+    { Dept: 'Engineering', City: 'London', Salary: '120000', Performance: '95' },
+    { Dept: 'Engineering', City: 'Berlin', Salary: '110000', Performance: '88' },
+    { Dept: 'Sales', City: 'London', Salary: '90000', Performance: '75' },
+    { Dept: 'Sales', City: 'Paris', Salary: '95000', Performance: '82' },
+    { Dept: 'Design', City: 'Berlin', Salary: '85000', Performance: '90' },
+  ];
+  const sqlTestCols = ['Dept', 'City', 'Salary', 'Performance'];
+
+  // Simple filtered query
+  const querySimple = executeQuery(
+    "SELECT Dept, Salary FROM data WHERE Salary >= 100000 ORDER BY Salary DESC",
+    sqlTestRows,
+    sqlTestCols
+  );
+  assert(querySimple.rowCount === 2, `Filtered 2 records with Salary >= 100000 (got ${querySimple.rowCount})`);
+  assert(querySimple.data[0].Dept === 'Engineering', 'Highest paid department is Engineering');
+  assert(querySimple.executionTimeMs >= 0, `Query execution time reported: ${querySimple.executionTimeMs}ms`);
+
+  // Group by aggregation query
+  const queryGroup = executeQuery(
+    "SELECT Dept, COUNT(*) AS Headcount, SUM(Salary) AS Total_Payroll, ROUND(AVG(Salary), 0) AS Avg_Salary FROM data GROUP BY Dept ORDER BY Total_Payroll DESC",
+    sqlTestRows,
+    sqlTestCols
+  );
+  assert(queryGroup.rowCount === 3, `Aggregated 3 departments (got ${queryGroup.rowCount})`);
+  assert(queryGroup.data[0].Dept === 'Engineering', 'Top payroll department is Engineering');
+  assert(queryGroup.data[0].Headcount === '2', `Engineering headcount is 2 (got ${queryGroup.data[0].Headcount})`);
+  assert(queryGroup.data[0].Total_Payroll === '230000', `Engineering total payroll is 230000 (got ${queryGroup.data[0].Total_Payroll})`);
+
+  // DISTINCT query
+  const queryDistinct = executeQuery(
+    "SELECT DISTINCT City FROM data ORDER BY City ASC",
+    sqlTestRows,
+    sqlTestCols
+  );
+  assert(queryDistinct.rowCount === 3, `Distinct cities count is 3 (got ${queryDistinct.rowCount})`);
+  assert(queryDistinct.data[0].City === 'Berlin', 'First alphabetical city is Berlin');
+
+  // 16. Automated Insights & Narrative Synthesis
+  console.log('\nGroup 16: Automated Insights & Executive Summary');
+  const insights = generateAutomatedInsights(sqlTestRows, sqlTestCols, {
+    fileName: 'employees.csv',
+    healthScore: 98,
+    columnProfiles: [
+      { name: 'Dept', type: 'string', emptyCount: 0, nullPercentage: 0, nullCount: 0, uniqueCount: 3 },
+      { name: 'City', type: 'string', emptyCount: 0, nullPercentage: 0, nullCount: 0, uniqueCount: 3 },
+      { name: 'Salary', type: 'numeric', emptyCount: 0, nullPercentage: 0, nullCount: 0, uniqueCount: 5 },
+      { name: 'Performance', type: 'numeric', emptyCount: 0, nullPercentage: 0, nullCount: 0, uniqueCount: 5 },
+    ],
+  });
+  assert(insights.kpis.length === 4, `Generated 4 KPI cards (got ${insights.kpis.length})`);
+  assert(insights.narrative.includes('employees.csv'), 'Narrative includes filename');
+  assert(insights.narrative.includes('5 observations'), 'Narrative includes row count');
+  assert(insights.executiveMarkdown.length > 100, 'Generated comprehensive markdown report');
 
   console.log('\n=================================================');
   console.log(`QA & Stability Verification Complete: ${passedTests}/${totalTests} tests passed.`);
