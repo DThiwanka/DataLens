@@ -5,6 +5,9 @@ import EmptyState from './components/EmptyState';
 import FileUploader from './components/FileUploader';
 import Dashboard from './pages/Dashboard';
 import DataExplorer from './pages/DataExplorer';
+import PivotTablePage from './pages/PivotTablePage';
+import StatsPage from './pages/StatsPage';
+import SchemaPage from './pages/SchemaPage';
 import CleanStudioPage from './pages/CleanStudioPage';
 import ChartPanel from './components/ChartPanel';
 import { generateDatasetProfile } from './services/dataProfiler.js';
@@ -13,7 +16,7 @@ import { exportToCsv } from './services/csvExporter.js';
 import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
 
 export default function App() {
-  // Navigation State: 'dashboard' | 'explorer' | 'charts' | 'cleaning'
+  // Navigation State: 'dashboard' | 'explorer' | 'pivot' | 'charts' | 'statistics' | 'schema' | 'cleaning'
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -211,6 +214,9 @@ export default function App() {
         onExportClick={dataset ? handleExportActiveDataset : null}
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        healthScore={profile?.healthScore ?? null}
+        cleaningHistoryCount={cleaningState.history.length}
+        filtersCount={filters.length}
       />
 
       {/* Main Content Area */}
@@ -255,6 +261,17 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'pivot' && (
+                <PivotTablePage
+                  data={dataset.activeData}
+                  filteredData={filteredData}
+                  isFiltered={isFiltered}
+                  columns={dataset.activeColumns}
+                  columnProfiles={profile?.columnProfiles || []}
+                  fileName={dataset.metadata.fileName}
+                />
+              )}
+
               {activeTab === 'charts' && (
                 <div className="space-y-4">
                   <div className="border-b border-[#E3E6EB] pb-3">
@@ -273,6 +290,24 @@ export default function App() {
                     initialMeasureCol={chartSelection.measureCol}
                   />
                 </div>
+              )}
+
+              {activeTab === 'statistics' && (
+                <StatsPage
+                  data={dataset.activeData}
+                  columnProfiles={profile?.columnProfiles || []}
+                  fileName={dataset.metadata.fileName}
+                />
+              )}
+
+              {activeTab === 'schema' && (
+                <SchemaPage
+                  data={dataset.activeData}
+                  columns={dataset.activeColumns}
+                  columnProfiles={profile?.columnProfiles || []}
+                  metadata={dataset.metadata}
+                  onSelectColumnForChart={handleSelectColumnForChart}
+                />
               )}
 
               {activeTab === 'cleaning' && (

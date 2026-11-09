@@ -23,6 +23,8 @@ import {
 } from './src/services/dataCleaner.js';
 import { exportToCsv } from './src/services/csvExporter.js';
 import { SAMPLE_DATASETS } from './src/utils/sampleDatasets.js';
+import { buildPivotTable } from './src/services/dataPivot.js';
+import { computeDescriptiveStats, computeCorrelationMatrix } from './src/services/dataStats.js';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -274,6 +276,65 @@ async function runTests() {
   });
   assert(cappedParsed.rowCount === 500, `Successfully capped large dataset at 500 rows (got ${cappedParsed.rowCount})`);
   assert(cappedParsed.truncated === true, 'Flagged truncated state as true');
+
+  // 12. Pivot Table & Cross-Tabulation Verification
+  console.log('\nGroup 12: Pivot Table & Cross-Tabulation Engine');
+  const pivotTestRows = [
+    { Region: 'East', Category: 'Tech', Sales: '100' },
+    { Region: 'East', Category: 'Office', Sales: '50' },
+    { Region: 'West', Category: 'Tech', Sales: '200' },
+    { Region: 'West', Category: 'Office', Sales: '150' },
+    { Region: 'East', Category: 'Tech', Sales: '150' },
+  ];
+
+  // 1D Pivot (Row only)
+  const pivot1D = buildPivotTable(pivotTestRows, 'Region', null, 'Sales', 'sum');
+  assert(pivot1D.rowKeys.includes('East') && pivot1D.rowKeys.includes('West'), 'Pivot 1D extracted row keys');
+  assert(pivot1D.rowTotals['East'] === 300, `East total sum is 300 (got ${pivot1D.rowTotals['East']})`);
+  assert(pivot1D.rowTotals['West'] === 350, `West total sum is 350 (got ${pivot1D.rowTotals['West']})`);
+  assert(pivot1D.grandTotal === 650, `Grand total sum is 650 (got ${pivot1D.grandTotal})`);
+
+  // 2D Pivot (Row x Col) with average
+  const pivot2D = buildPivotTable(pivotTestRows, 'Region', 'Category', 'Sales', 'avg');
+  assert(pivot2D.colKeys.includes('Tech') && pivot2D.colKeys.includes('Office'), 'Pivot 2D extracted column keys');
+  // East Tech avg: (100 + 150) / 2 = 125
+  assert(pivot2D.cells['East']['Tech'] === 125, `East x Tech average is 125 (got ${pivot2D.cells['East']['Tech']})`);
+  // East Office avg: 50
+  assert(pivot2D.cells['East']['Office'] === 50, `East x Office average is 50 (got ${pivot2D.cells['East']['Office']})`);
+
+  // Pivot with count
+  const pivotCount = buildPivotTable(pivotTestRows, 'Region', 'Category', 'Sales', 'count');
+  assert(pivotCount.cells['East']['Tech'] === 2, `East Tech count is 2 (got ${pivotCount.cells['East']['Tech']})`);
+  assert(pivotCount.grandTotal === 5, `Grand total count is 5 (got ${pivotCount.grandTotal})`);
+
+  // 13. Descriptive Statistics & Pearson Correlation Verification
+  console.log('\nGroup 13: Descriptive Statistics & Pearson Correlation');
+  const statsRows = [
+    { X: '1', Y: '2' },
+    { X: '2', Y: '4' },
+    { X: '3', Y: '6' },
+    { X: '4', Y: '8' },
+    { X: '5', Y: '10' },
+    { X: '100', Y: '20' }, // Outlier in X
+  ];
+
+  const descStats = computeDescriptiveStats(statsRows, ['X', 'Y']);
+  assert(descStats.length === 2, `Computed statistics for 2 columns (got ${descStats.length})`);
+
+  const statX = descStats.find((s) => s.column === 'X');
+  assert(statX.count === 6, `X count is 6 (got ${statX.count})`);
+  assert(statX.min === 1, `X min is 1 (got ${statX.min})`);
+  assert(statX.max === 100, `X max is 100 (got ${statX.max})`);
+  assert(statX.outlierCount >= 1, `Detected at least 1 Tukey outlier in X (got ${statX.outlierCount})`);
+  assert(typeof statX.skewness === 'number' && statX.skewness > 0, `X exhibits positive skewness (got ${statX.skewness})`);
+
+  // Pearson Correlation Matrix
+  const corr = computeCorrelationMatrix(statsRows, ['X', 'Y']);
+  assert(corr.columns.length === 2, 'Correlation matrix contains 2 columns');
+  assert(corr.matrix['X']['X'] === 1.0, 'Correlation of X with itself is 1.0');
+  assert(corr.matrix['Y']['Y'] === 1.0, 'Correlation of Y with itself is 1.0');
+  assert(corr.matrix['X']['Y'] === corr.matrix['Y']['X'], 'Correlation matrix is symmetric');
+  assert(corr.matrix['X']['Y'] > 0.5, `Positive correlation between X and Y (got ${corr.matrix['X']['Y']})`);
 
   console.log('\n=================================================');
   console.log(`QA & Stability Verification Complete: ${passedTests}/${totalTests} tests passed.`);
